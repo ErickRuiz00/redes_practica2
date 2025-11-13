@@ -15,7 +15,7 @@ public class Packet {
     }
     
     public byte[] pack() {
-        ByteBuffer buffer = ByteBuffer.allocate(Integer.SIZE + data.length);
+        ByteBuffer buffer = ByteBuffer.allocate(Integer.BYTES + Integer.BYTES + data.length);
         buffer.putInt(type.getValue());
         buffer.putInt(sequenceNumber);
         buffer.put(data);
