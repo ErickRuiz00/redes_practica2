@@ -1,12 +1,18 @@
 package com.redes.audio;
 
+import java.io.BufferedInputStream;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
-import javazoom.jl.player.Player;
+import java.util.Scanner;
+import javazoom.jl.player.AudioDevice;
+import javazoom.jl.player.JavaSoundAudioDevice;
+import javazoom.jl.player.advanced.AdvancedPlayer;
+import javazoom.jl.player.advanced.PlaybackEvent;
+import javazoom.jl.player.advanced.PlaybackListener;
 
 public class Client {
 
@@ -16,6 +22,11 @@ public class Client {
 
     private static final int BUFFER_SIZE = 4096 + 100;
 
+    private static int currentFrame = 0;
+    private static AdvancedPlayer player;
+    private static Thread playerThread;
+    private static JavaSoundAudioDevice audioDevice;
+    
     public static void main(String[] args) {
 
         DatagramSocket socket = null;
@@ -56,13 +67,13 @@ public class Client {
                 } else if (receivedPacket.type == PacketType.END) {
                     sendAck(socket, serverAddress, SERVER_PORT, receivedPacket.sequenceNumber);
                     System.out.println("✅ Transmisión finalizada. ACK final enviado.");
-                    break; 
+                    break;
 
                 } else {
                     System.out.println("⚠️ Paquete no esperado (Seq " + receivedPacket.sequenceNumber + "). Descartando.");
                     sendAck(socket, serverAddress, SERVER_PORT, expectedSeqNum);
                 }
-            } 
+            }
 
             System.out.println("Archivo '" + OUTPUT_FILENAME + "' guardado exitosamente.");
 
@@ -81,7 +92,10 @@ public class Client {
             }
 
             System.out.println("Iniciando reproduccion");
-            playAudio();
+
+            playAudio(0);
+
+            handleCommands();
         }
     }
 
@@ -94,14 +108,50 @@ public class Client {
         System.out.println("⬅️  Enviado ACK " + ackNum);
     }
 
-    private static void playAudio() {
-        try (FileInputStream fis = new FileInputStream(OUTPUT_FILENAME)) {
-            Player player = new Player(fis);
-            player.play();
+    private static void playAudio(int frame) {
+        System.out.println("Reproduciendo desde el frame " + frame);
+        playerThread = new Thread(() -> {
+            try {
+                FileInputStream fis = new FileInputStream(OUTPUT_FILENAME);
+                BufferedInputStream bis = new BufferedInputStream(fis);
+                audioDevice = new JavaSoundAudioDevice();
+                player = new AdvancedPlayer(bis, audioDevice);
+                
+                player.play(frame, Integer.MAX_VALUE);
+            } catch (Exception e) {
+            }
+        });
+        
+        playerThread.start();
+    }
 
-            player.close();
-        } catch (Exception e) {
-            System.out.println("No se pudo reproducir el audio " + e);
+    private static void handleCommands() {
+        Scanner scanner = new Scanner(System.in);
+        boolean isPaused = false;
+
+        while (true) {
+            String input = scanner.nextLine();
+            
+            if (input.equalsIgnoreCase("p")) {
+                if (!isPaused) {
+                    isPaused = true;
+                    System.out.println("Pausando reproduccion");
+                    
+                    if (player != null && audioDevice != null) {
+                        int milisecondsPlayed = audioDevice.getPosition();
+                        int framesPlayed = (int)(milisecondsPlayed / 26.12);
+                        
+                        currentFrame += framesPlayed;
+                        
+                        player.close();
+                    }
+                } else {
+                    isPaused = false;
+                    System.out.println("Reanudando reproduccion");
+                    playAudio(currentFrame);
+                }
+                
+            }
         }
     }
 }
